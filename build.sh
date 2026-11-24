@@ -22,8 +22,24 @@ ln -s ".bin/Duo Mac" "build/Duo Mac"
 # Built-in Tailscale (helper/tailnet, Go): optional, for a Mac without the Tailscale app.
 if command -v go >/dev/null 2>&1; then
   echo "▸ Building built-in Tailscale…"
-  if (cd helper/tailnet && GOTOOLCHAIN=auto go build -trimpath -o "../../build/.bin/duo-mac-tailnet" .) > build/tailnet-build.log 2>&1; then
-    codesign --force --sign - build/.bin/duo-mac-tailnet 2>/dev/null || true
+  # As a small app of its own ("Duo Mac Tailscale.app"), so a VPN's split tunnelling (ExpressVPN
+  # lists apps only) can let it bypass the VPN: it's a separate program from the Duo Mac app.
+  TSAPP="build/Duo Mac Tailscale.app"
+  rm -rf "$TSAPP"; mkdir -p "$TSAPP/Contents/MacOS"
+  if (cd helper/tailnet && GOTOOLCHAIN=auto go build -trimpath -o "../../$TSAPP/Contents/MacOS/duo-mac-tailnet" .) > build/tailnet-build.log 2>&1; then
+    cat > "$TSAPP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.riccardoconti.duomac.tailscale</string>
+  <key>CFBundleName</key><string>Duo Mac Tailscale</string>
+  <key>CFBundleExecutable</key><string>duo-mac-tailnet</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict></plist>
+PLIST
+    xattr -cr "$TSAPP"; codesign --force --sign - --identifier com.riccardoconti.duomac.tailscale "$TSAPP" 2>/dev/null || true
   else
     echo "  (skipped: see build/tailnet-build.log)"
   fi
@@ -47,9 +63,12 @@ echo "▸ Installing to $INSTALL"
 mkdir -p "$INSTALL/.bin"
 cp "build/.bin/Duo Mac" "$INSTALL/.bin/Duo Mac.new"
 mv -f "$INSTALL/.bin/Duo Mac.new" "$INSTALL/.bin/Duo Mac"
-if [ -x build/.bin/duo-mac-tailnet ]; then
-  cp build/.bin/duo-mac-tailnet "$INSTALL/.bin/duo-mac-tailnet.new"
-  mv -f "$INSTALL/.bin/duo-mac-tailnet.new" "$INSTALL/.bin/duo-mac-tailnet"
+if [ -x "build/Duo Mac Tailscale.app/Contents/MacOS/duo-mac-tailnet" ]; then
+  rm -rf "$INSTALL/Duo Mac Tailscale.app.new"
+  cp -R "build/Duo Mac Tailscale.app" "$INSTALL/Duo Mac Tailscale.app.new"
+  rm -rf "$INSTALL/Duo Mac Tailscale.app"
+  mv "$INSTALL/Duo Mac Tailscale.app.new" "$INSTALL/Duo Mac Tailscale.app"
+  rm -f "$INSTALL/.bin/duo-mac-tailnet"   # the old loose copy
 fi
 [ -L "$INSTALL/Duo Mac" ] || { rm -f "$INSTALL/Duo Mac"; ln -s ".bin/Duo Mac" "$INSTALL/Duo Mac"; }
 rsync -a --delete --exclude downloads/ web/ "$INSTALL/web/"

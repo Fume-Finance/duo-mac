@@ -7,9 +7,12 @@ import Foundation
 ///
 /// It runs as a child of the helper and quits with it (its stdin is the helper's end of a pipe).
 final class BuiltinTailnet {
+    /// Inside a small app of its own, so a VPN's per-app split tunnelling can list it; the loose copy
+    /// of older installs otherwise.
     static var binary: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Duo Mac/.bin/duo-mac-tailnet")
+        let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Duo Mac")
+        let app = base.appendingPathComponent("Duo Mac Tailscale.app/Contents/MacOS/duo-mac-tailnet")
+        return FileManager.default.isExecutableFile(atPath: app.path) ? app : base.appendingPathComponent(".bin/duo-mac-tailnet")
     }
     static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: binary.path) }
 
