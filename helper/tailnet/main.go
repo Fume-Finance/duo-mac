@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"tailscale.com/net/netns"
 	"tailscale.com/tsnet"
 )
 
@@ -56,6 +57,12 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Let the Mac's routing decide where connections go. Tailscale normally pins each socket to the
+	// Wi-Fi (or Ethernet) to keep them out of its own tunnel, but this runs in userspace with no
+	// tunnel, and the pinning skips any other VPN: ExpressVPN refuses such connections, so Tailscale
+	// couldn't reach its server at all (2026-11-24). ExpressVPN's 100.64.x addresses also look like
+	// Tailscale's own to that code.
+	netns.SetEnabled(false)
 	s := &tsnet.Server{Dir: *dir, Hostname: *hostname, Logf: func(string, ...any) {}, UserLogf: log.Printf}
 	if err := s.Start(); err != nil {
 		log.Fatal(err)
