@@ -15,6 +15,8 @@ final class NanoDisplay {
     var hz = 60
     private var appliedHz = 0
     private(set) var mirrored: [CGDirectDisplayID] = []
+    /// When the current Duo display was made: a fresh one is never "left from before".
+    private(set) var createdAt = Date.distantPast
     private var serial: UInt32 = 1
 
     var displayID: CGDirectDisplayID? { display?.displayID }
@@ -90,6 +92,7 @@ final class NanoDisplay {
             display = v
             points = nil
             Log.info("Duo display created (id \(v.displayID))")
+            createdAt = Date()
             // Its modes, once: every known shape, Retina (2×) and 1×.
             func settings(_ rate: Int) -> CGVirtualDisplaySettings {
                 let s = CGVirtualDisplaySettings()
@@ -188,7 +191,8 @@ final class NanoDisplay {
         return false
     }
 
-    /// Makes the Mac's built-in screen mirror the Duo display, so they share one desktop.
+    /// Makes every other screen of the Mac (built-in and external) mirror the Duo display: one desktop,
+    /// in the phone's shape, the same on all of them, and no part of it the phone can't reach.
     func mirrorAllDisplays() {
         guard let v = display, mirrored.isEmpty else { return }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
@@ -196,13 +200,14 @@ final class NanoDisplay {
         CGGetOnlineDisplayList(16, &ids, &count)
         // Not a screen that's switched off (the built-in one with the lid closed): mirroring it hangs
         // for 10 s and fails, and there's nothing to see on it anyway.
-        // Only the built-in screen: an external one mirroring it too made the Duo display vanish
-        // a few seconds later (2026-11-26, -27, an ARZOPA monitor), the phone went black, and
-        // replacing the display then hung WindowServer. External screens stay as they are.
+        // External screens too (2026-11-27: with only the built-in one mirroring, windows left on an
+        // ARZOPA monitor were out of the phone's reach). They weren't what hung WindowServer: capture
+        // briefly losing the display right after mirroring starts (it happens with the built-in screen
+        // alone too) made the Duo display look asleep, and replacing it then did. See startStreaming.
         let lidClosed = NanoCore.lidClosed()
         let targets = ids.prefix(Int(count)).filter {
             $0 != v.displayID && CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay
-                && CGDisplayIsAsleep($0) == 0 && CGDisplayIsBuiltin($0) != 0 && !lidClosed
+                && CGDisplayIsAsleep($0) == 0 && !(lidClosed && CGDisplayIsBuiltin($0) != 0)
         }
         guard !targets.isEmpty else { return }
         var cfg: CGDisplayConfigRef?

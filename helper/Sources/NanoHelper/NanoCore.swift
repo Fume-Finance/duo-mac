@@ -627,8 +627,12 @@ final class NanoCore {
             self.nanoTeardown = nil
             // A Duo display left from an earlier session that fell asleep (or went away) never wakes up,
             // and the Mac's own screens mirroring it stay black: replace it with a fresh one.
+            // Not one made in the last minute, and only if it stays asleep for 3 s: right after the Mac's
+            // screens start mirroring it, it can look asleep for a moment, and replacing it then left the
+            // phone black and hung WindowServer (2026-11-27, with an external screen attached).
             if wantNano, !waitForUnlock, let old = self.nano.displayID,
-               CGDisplayIsAsleep(old) != 0 || CGDisplayIsOnline(old) == 0 {
+               CGDisplayIsOnline(old) == 0
+                || (Date().timeIntervalSince(self.nano.createdAt) > 60 && NanoCore.staysAsleep(old, for: 3)) {
                 Log.info("The Duo display left from before is asleep: replacing it")
                 self.nano.destroy(gently: true)
             }
@@ -1043,6 +1047,16 @@ final class NanoCore {
         s.send(["t": "notice", "level": "error", "code": "capture", "msg": msg])
     }
 
+    /// main thread. True if `id` is still asleep after `seconds` (the run loop keeps going meanwhile).
+    static func staysAsleep(_ id: CGDirectDisplayID, for seconds: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while CGDisplayIsAsleep(id) != 0 {
+            if Date() >= deadline { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return false
+    }
+
     /// Capture stopped by itself (Stop in the menu bar recording indicator, display unplugged…).
     /// The phone shows "Try again", which says hello again and restarts capture. When the screen
     /// went to sleep (the lock screen switches it off every 30 s), capture restarts by itself.
@@ -1060,8 +1074,13 @@ final class NanoCore {
             self.captureRestarts.removeAll { Date().timeIntervalSince($0) > 60 }
             if ns.code == -3815 && self.captureRestarts.count < 5 {   // SCStreamError.noCaptureSource
                 self.captureRestarts.append(Date())
-                Log.info("The screen went to sleep: waking it and capturing again")
-                self.startStreaming(for: s, reshape: false)
+                // Often just the displays settling after the Mac's screens started mirroring the Duo
+                // display: give them a second before capturing again.
+                Log.info("The screen went to sleep: waking it and capturing again in 1 s")
+                self.server.queue.asyncAfter(deadline: .now() + 1) {
+                    guard let s2 = self.session, s2 === s else { return }
+                    self.startStreaming(for: s, reshape: false)
+                }
                 return
             }
             s.send(["t": "notice", "level": "error", "code": "capture",
