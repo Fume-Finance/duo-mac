@@ -210,7 +210,13 @@ final class NanoCore {
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil,
                                                           queue: .main) { [weak self] _ in
+            self?.screensAsleep = true
             self?.keepLockScreenOn(wake: true)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil,
+                                                          queue: .main) { [weak self] _ in
+            self?.screensAsleep = false
+            self?.screensWokeAt = Date()
         }
         timers.append(Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -624,7 +630,7 @@ final class NanoCore {
             if wantNano, !waitForUnlock, let old = self.nano.displayID,
                CGDisplayIsAsleep(old) != 0 || CGDisplayIsOnline(old) == 0 {
                 Log.info("The Duo display left from before is asleep: replacing it")
-                self.nano.destroy()
+                self.nano.destroy(gently: true)
             }
             if waitForUnlock {
                 self.source.targetDisplayID = nil
@@ -903,6 +909,10 @@ final class NanoCore {
     /// After the phone leaves, keep the Duo display for 10 minutes (folding, a call, walking about: most come back
     /// within that, and then it's there at once instead of being made again), then put everything back. Sooner if
     /// someone uses the Mac itself meanwhile: its normal screen comes back at the first touch. main thread
+    private var screensAsleep = false
+    private var screensWokeAt = Date.distantPast
+    private var teardownWaiting = false
+
     private func scheduleNanoTeardown(after delay: TimeInterval = 600) {
         nanoTeardown?.cancel()
         guard nano.isActive || source.targetDisplayID != nil else { return }
@@ -913,9 +923,15 @@ final class NanoCore {
             // screen, the Duo display fell asleep and the Mac's screen mirroring it stayed black.
             // The online list: a screen mirroring the Duo display isn't in the active one, and taking the Duo
             // display away while that screen sleeps hung WindowServer (2026-11-20: 40 s, then a forced logout).
+            // CGDisplayIsAsleep isn't enough: a screen mirroring the Duo display reports the Duo
+            // display's state (never asleep), so also go by macOS's own screen sleep and wake, and
+            // give the screens a few seconds after waking (the hangs of 2026-11-24 and -27 came
+            // with the screens off, or just waking from the very key press that started this).
             let own = DisplayInfo.onlineDisplays().filter { $0 != self.nano.displayID }
-            if NanoCore.lidClosed() || own.isEmpty || own.allSatisfy({ CGDisplayIsAsleep($0) != 0 }) {
-                Log.info("Mac asleep or lid closed: keeping the Duo display for now")
+            let settling = self.screensAsleep || Date().timeIntervalSince(self.screensWokeAt) < 5
+            if NanoCore.lidClosed() || own.isEmpty || settling || own.allSatisfy({ CGDisplayIsAsleep($0) != 0 }) {
+                if !self.teardownWaiting { Log.info("Mac's screen off, waking or lid closed: keeping the Duo display for now") }
+                self.teardownWaiting = true
                 self.nanoTeardown = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                     guard let self, self.nanoTeardown == nil, !self.model.connected else { return }
@@ -923,7 +939,8 @@ final class NanoCore {
                 }
                 return
             }
-            self.nano.destroy()
+            self.teardownWaiting = false
+            self.nano.destroy(gently: true)
             self.source.targetDisplayID = nil
             self.model.nanoInfo = ""
             self.server.queue.async {

@@ -188,8 +188,7 @@ final class NanoDisplay {
         return false
     }
 
-    /// Makes every other screen of the Mac (built-in and external) mirror the Duo display, so there is
-    /// one desktop: no windows or pointer can end up on a screen the phone doesn't show.
+    /// Makes the Mac's built-in screen mirror the Duo display, so they share one desktop.
     func mirrorAllDisplays() {
         guard let v = display, mirrored.isEmpty else { return }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
@@ -197,10 +196,13 @@ final class NanoDisplay {
         CGGetOnlineDisplayList(16, &ids, &count)
         // Not a screen that's switched off (the built-in one with the lid closed): mirroring it hangs
         // for 10 s and fails, and there's nothing to see on it anyway.
+        // Only the built-in screen: an external one mirroring it too made the Duo display vanish
+        // a few seconds later (2026-11-26, -27, an ARZOPA monitor), the phone went black, and
+        // replacing the display then hung WindowServer. External screens stay as they are.
         let lidClosed = NanoCore.lidClosed()
         let targets = ids.prefix(Int(count)).filter {
             $0 != v.displayID && CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay
-                && CGDisplayIsAsleep($0) == 0 && !(lidClosed && CGDisplayIsBuiltin($0) != 0)
+                && CGDisplayIsAsleep($0) == 0 && CGDisplayIsBuiltin($0) != 0 && !lidClosed
         }
         guard !targets.isEmpty else { return }
         var cfg: CGDisplayConfigRef?
@@ -250,11 +252,24 @@ final class NanoDisplay {
     }
 
     /// Back to normal: stop mirroring and remove the virtual display.
-    func destroy() {
-        guard display != nil else { return }
+    /// `gently`: when the phone has gone. The Mac's screens stop mirroring first, and the display
+    /// itself goes 2 seconds later, once macOS has settled. Doing both at once, with the screens
+    /// mirroring it, hung WindowServer (2026-11-20, -24, -27: black screens, forced logout).
+    func destroy(gently: Bool = false) {
+        guard let held = display else { return }
+        let wasMirrored = !mirrored.isEmpty
         stopMirroring()
         display = nil // releasing it removes the display
         points = nil
-        Log.info("Duo display removed")
+        if gently && wasMirrored {
+            Log.info("Duo display: Mac's screens back to their own; removing it in 2 s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                withExtendedLifetime(held) {}
+                Log.info("Duo display removed")
+            }
+        } else {
+            withExtendedLifetime(held) {}
+            Log.info("Duo display removed")
+        }
     }
 }
