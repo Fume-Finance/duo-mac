@@ -611,7 +611,8 @@ function safeArea() {
  *  "Folding closes the lid" off: all screen, and the whole screen is a trackpad. */
 let sideways = false, foldedOpen = false;
 function view() {
-  if (settings.layout === 'remote') return { layout: 'remote', screenTouch: 'trackpad' }; // whichever way it's held
+  // Remote: upright, the Mac's keyboard over the trackpad; sideways, shortcut buttons over it.
+  if (settings.layout === 'remote') return { layout: 'remote', screenTouch: 'trackpad', kb: !sideways };
   if (sideways || foldedOpen) return { layout: 'screen', screenTouch: 'trackpad' };
   // Keyboard layout: no trackpad below, so the screen is one.
   if (settings.layout === 'keyboard') return { layout: 'keyboard', screenTouch: 'trackpad' };
@@ -654,10 +655,11 @@ function layout() {
   const v = view();
   const screenOnly = v.layout === 'screen';
   const remote = v.layout === 'remote';
-  const padOnly = v.layout === 'trackpad' || remote;
+  const padOnly = v.layout === 'trackpad' || (remote && !v.kb);
   app.classList.toggle('screen-only', screenOnly);
   app.classList.toggle('pad-only', padOnly);
   app.classList.toggle('remote', remote);
+  app.classList.toggle('remote-kb', remote && !!v.kb);
   $('#tools').hidden = v.layout === 'laptop' || v.layout === 'keyboard' || remote;
   // Full screen: the buttons in a row along the bottom (next to the stats), or, where the row
   // doesn't fit (folded upright), in a column at the right edge.
@@ -759,7 +761,8 @@ function layoutDeck() {
   const sa = safeArea();
   const sab = sa.bottom, sal = sa.left, sar = sa.right;
   // Edge to edge: the keyboard as wide as the phone (bigger keys), no MacBook margins or grilles.
-  const wide = view().layout === 'laptop' || view().layout === 'keyboard';
+  const remoteKb = view().layout === 'remote' && view().kb; // Remote, upright: keyboard over a full-width trackpad
+  const wide = view().layout === 'laptop' || view().layout === 'keyboard' || remoteKb;
   const kbOnly = view().layout === 'keyboard';
   $('#padzone').style.display = kbOnly ? 'none' : '';
   const padX = (wide ? 3 : Math.max(8, W * 0.025)) + Math.max(sal, sar);
@@ -767,7 +770,7 @@ function layoutDeck() {
   const padBot = Math.max(6, sab * 0.75); // just clear of the home indicator, like a tab bar
   const aw = W - 2 * padX, ah = H - padTop - padBot;
 
-  if (view().layout === 'remote') {
+  if (view().layout === 'remote' && !remoteKb) {
     // Shortcut buttons in rows across the top, then the trackpad down to the bottom.
     hideSides();
     for (const id of ['#speaker-l', '#speaker-r']) $(id).classList.remove('on');
@@ -801,19 +804,24 @@ function layoutDeck() {
 
   // Keyboard: 15.6u wide × 6.3u tall (keys + well); leave at least ~38% of the height for the trackpad
   // (~34% edge to edge, where it fills the width even when the height is what limits the keys).
-  let u = Math.min(aw / 15.6, (ah * (kbOnly ? 1 : wide ? 0.64 : 0.6)) / KB_UNITS);
+  let u = Math.min(aw / 15.6, (ah * (kbOnly ? 1 : remoteKb ? 0.5 : wide ? 0.64 : 0.6)) / KB_UNITS);
   u = Math.max(12, Math.floor(u * 4) / 4);
-  const kbW = wide ? aw : u * 15.6, kbH = u * KB_UNITS;
-  const kbX = (W - kbW) / 2, kbY = padTop;
+  const kbW = wide ? aw : u * 15.6;
+  const kbX = (W - kbW) / 2, kbY = remoteKb ? Math.max(padTop, sa.top + 6) : padTop; // Remote: at the very top, below the status bar
+  // Remote, upright: keys taller than wide if need be, so the keyboard takes the top half (5.8 rows of
+  // height, plus gaps and the well's padding, which stay at the width's unit).
+  const uh = remoteKb ? Math.min(u * 2.6, Math.max(u, (H * 0.5 - kbY - u * 0.74) / 5.8)) : u;
+  const kbH = uh * 5.8 + u * (KB_UNITS - 5.8);
   const kb = $('#keyboard');
   kb.style.setProperty('--u', `${u}px`);
+  if (uh !== u) kb.style.setProperty('--uh', `${uh}px`); else kb.style.removeProperty('--uh');
   Object.assign(kb.style, { left: `${kbX}px`, top: `${kbY}px`, width: `${kbW}px`, height: `${kbH}px` });
   deck.style.setProperty('--u', `${u}px`);
 
   // Trackpad: 80% of the keyboard's width (a MacBook's is ~60%, but this one is tiny), down to the bottom.
   const tpTop = kbY + kbH + u * 0.45;
   const tpH = Math.max(36, H - tpTop - padBot);
-  const tpW = Math.min(aw, kbW * 0.806);
+  const tpW = remoteKb ? aw : Math.min(aw, kbW * 0.806);
   const tp = $('#trackpad');
   const zone = $('#padzone');
   const zoneTop = kbY + kbH + 2;

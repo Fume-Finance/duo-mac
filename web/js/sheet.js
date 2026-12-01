@@ -478,9 +478,9 @@ export class Sheet {
         ? { note: 'Set up. Used by itself whenever this iPhone and the Mac are on the same Wi-Fi, or the Mac is on this iPhone’s hotspot.', state: '<span class="state">Not in use</span>' }
         : { note: 'Connects straight to the Mac when you’re on the same network (or it’s on your hotspot), once this iPhone trusts it. One-time setup: install the profile, then Settings › General › About › Certificate Trust Settings › turn on Duo Mac.',
             state: '<button type="button" class="btn" data-act="localSetup">Set up…</button>' };
-    const L = settings.layout, keys = L === 'laptop' || L === 'keyboard';
+    const L = settings.layout, keys = L === 'laptop' || L === 'keyboard' || L === 'remote';
     const layoutNote = L === 'remote'
-      ? 'For when the Mac’s screen is somewhere else, like a TV over AirPlay: this iPhone is just its trackpad, keyboard and shortcut buttons, and shows no picture. Tap a text field, or ⌨︎, to type.'
+      ? 'For when the Mac’s screen is somewhere else, like a TV over AirPlay: this iPhone is just its keyboard and trackpad, and shows no picture. Upright: the Mac’s keyboard over the trackpad. Sideways: shortcut buttons over it (tap a text field, or ⌨︎, to type).'
       : `${{ laptop: 'Keyboard and trackpad below the screen.', keyboard: 'Just the keyboard below the screen; the screen is the trackpad.', trackpad: 'Just a big trackpad below the screen. Tap a text field, or ⌨︎, to type.', screen: 'Screen only. Tap a text field, or ⌨︎, to type.' }[L] || ''} With the iPhone upright. Turned sideways${settings.seenDuo ? ' or folded' : ''}, it’s Screen only and the whole screen is a trackpad.`;
     const html = `
 <div class="panel">

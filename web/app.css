@@ -560,6 +560,7 @@ html.native-video #screen { visibility: hidden; }
 /* Remote mode (the Mac on a TV): shortcut buttons in rows above a full-width trackpad, no screen. */
 #remote-keys { position: absolute; display: none; z-index: 4; }
 #app.remote #remote-keys { display: grid; align-content: start; }
+#app.remote.remote-kb #remote-keys { display: none; }
 #app.remote #lid { padding: 0; }
 #app.remote #chin, #app.remote #bezel-notch, #app.remote #hinge { display: none; }
 #remote-keys button {
@@ -668,10 +669,10 @@ html.native-video #screen { visibility: hidden; }
 .row {
   display: flex;
   gap: calc(var(--u) * .1);
-  height: var(--u);
+  height: var(--uh, var(--u)); /* --uh: taller keys (Remote, upright: the keyboard fills the top half) */
   flex: 0 0 auto;
 }
-.row.fnrow { height: calc(var(--u) * .8); }
+.row.fnrow { height: calc(var(--uh, var(--u)) * .8); }
 
 /* Invisible switches under the finger: on iOS, tapping one plays a haptic tick (see haptics.js). */
 .hap {
