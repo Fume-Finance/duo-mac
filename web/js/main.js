@@ -358,7 +358,7 @@ renderToolKeys();
 const isRemote = () => settings.layout === 'remote';
 /** …and the Mac has switched to it (no picture comes), on a live connection. */
 const remoteLive = () => isRemote() && !!cfg?.remote && link.open;
-const ESC = { l: 'Escape', i: 'esc', k: [0x35, 0] };
+const TAB = { l: 'Tab', i: 'tab', k: [0x30, 0] };
 const TOOL_SET_SVG = $('#tool-set').innerHTML;
 const remoteEl = document.createElement('div');
 remoteEl.id = 'remote-keys';
@@ -368,7 +368,7 @@ let remoteApp = null;
 function renderRemoteKeys(app = remoteApp) {
   remoteApp = app;
   if (!isRemote()) { remoteEl.textContent = ''; return; }
-  const keys = [...appKeysFor(app), HOLD_CMD, { l: 'Screenshot', i: 'screenshot', act: 'screenshot' }, ESC, RETURN,
+  const keys = [...appKeysFor(app), HOLD_CMD, { l: 'Screenshot', i: 'screenshot', act: 'screenshot' }, TAB, RETURN,
     { l: 'Keyboard', i: 'keyboard', act: 'iosKeyboard' }, { l: 'Settings', i: 'settings', act: 'settings' }];
   remoteEl.textContent = '';
   for (const a of keys) {
@@ -376,7 +376,7 @@ function renderRemoteKeys(app = remoteApp) {
     b.type = 'button';
     if (a.act) b.dataset.act = a.act;
     b.setAttribute('aria-label', a.l);
-    const icon = a.i === 'settings' ? TOOL_SET_SVG : a.i === 'esc' ? '<b class="txt">esc</b>' : ICONS[a.i] || `<b class="txt">${a.l.slice(0, 3)}</b>`;
+    const icon = a.i === 'settings' ? TOOL_SET_SVG : a.i === 'tab' ? '<b class="txt">⇥</b>' : ICONS[a.i] || `<b class="txt">${a.l.slice(0, 3)}</b>`;
     b.innerHTML = `${icon}<span>${a.l.replace(/ \(.*\)$/, '')}</span>`;
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
