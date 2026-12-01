@@ -2154,6 +2154,7 @@ window.duoTailnet = (t) => {
   if (sheet.isOpen) sheet.update(sheetInfo());
   if (t?.state === 'running' && !link.open && !fatal) link.reconnectNow(); // its Tailscale (re)started: try now
   if (t?.state === 'running') navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+  if (t?.state === 'running' && pendingUpdate) requestUpdate(); // the new copy can come down now
 };
 native?.call({ t: 'tailnet' }).then((t) => window.duoTailnet(t)).catch(() => {});
 
@@ -2183,18 +2184,47 @@ function checkVersion(build) {
   let tried = '';
   try { tried = sessionStorage.getItem('duo.updatedTo') || ''; } catch {}
   if (tried === build) stale = false; // reloaded for it already: carry on rather than go round in circles
+  if (stale && sw) {
+    // Into the new copy only once it's stored. The copy comes over the app's own Tailscale (the page's
+    // address), which isn't up yet just after a cold launch: then carry on with this one, and try again
+    // when Tailscale is up (duoTailnet) and every 20 s (2026-12-01: the page stayed old launch after launch).
+    remoteLog('info', [`update: page ${PAGE_BUILD} → ${build}`]);
+    pendingUpdate = build;
+    requestUpdate();
+    return false;
+  }
   if (stale) {
     try { sessionStorage.setItem('duo.updatedTo', build); } catch {}
     remoteLog('info', [`update: page ${PAGE_BUILD} → ${build}`]);
-    setOverlay('booting', 'Updating Duo Mac…');
-    const reload = () => location.reload();
-    if (!sw) { reload(); return true; }
-    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.t === 'updated' || e.data?.t === 'update-failed') reload(); });
-    setTimeout(reload, 8000); // the stored copy couldn't be refreshed: the network has the new page anyway
+    location.reload();
+    return true;
   }
   sw?.postMessage({ t: 'update', build });
-  return stale;
+  return false;
 }
+let pendingUpdate = '', updateTimer = 0, updateTries = 0;
+function requestUpdate() {
+  clearTimeout(updateTimer);
+  const sw = navigator.serviceWorker?.controller;
+  if (!pendingUpdate || !sw) return;
+  sw.postMessage({ t: 'update', build: pendingUpdate });
+  updateTimer = setTimeout(requestUpdate, 20000); // no answer, or it failed: again later
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (!pendingUpdate) return;
+  if (e.data?.t === 'update-failed') {
+    if (++updateTries <= 3) remoteLog('info', [`update: couldn't download it yet (${e.data.msg}); trying again`]);
+    return;
+  }
+  if (e.data?.t !== 'updated' || e.data.build !== pendingUpdate) return;
+  try { sessionStorage.setItem('duo.updatedTo', pendingUpdate); } catch {}
+  pendingUpdate = '';
+  clearTimeout(updateTimer);
+  remoteLog('info', ['update: stored; switching to it']);
+  // Not in the middle of typing or in Settings: then right away, else at the next quiet moment.
+  const go = () => (typing() || sheet.isOpen ? setTimeout(go, 3000) : location.reload());
+  go();
+});
 
 // ───── Start ─────
 applyTheme();
