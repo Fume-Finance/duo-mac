@@ -22,7 +22,7 @@ const TWO_TAP_MS = 350;      // max duration of a two-finger tap
 const TAP_SLOP = 7;          // px a finger may wander and still count as a tap
 const MULTI_TAP_MS = 300;    // window for the next tap of a double-click / tap-drag
 const MULTI_TAP_DIST = 45;
-const HOLD_MS = 400;         // a finger still this long presses the button (then slide to drag)
+const HOLD_MS = 700;         // a finger still this long presses the button (then slide to drag); 400 started drags by accident
 
 function accelerate(dx, dy, dt) {
   const d = Math.hypot(dx, dy);
