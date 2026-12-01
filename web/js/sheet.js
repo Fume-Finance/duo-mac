@@ -234,6 +234,14 @@ const topArt = (full) => `<svg viewBox="0 0 80 50"><rect x="4" y="3" width="72" 
   ${full ? desk(6, 5, 68, 40) : desk(6, 15, 68, 30)}
   <text x="58.5" y="12.2" class="clock" text-anchor="end">9:41</text><circle cx="66.5" cy="10" r="3.3" class="ring"/></svg>`;
 
+/** Remote mode: a TV with the Mac's desktop, and the phone below it as buttons and a trackpad. */
+const remoteArt = `<svg viewBox="0 0 46 74" class="duo-art"><rect x="3" y="3" width="40" height="24" rx="2" class="frame"/>
+  <rect x="5" y="5" width="36" height="20" rx="1" class="dt"/><rect x="5" y="5" width="36" height="1.8" class="mb"/>
+  <rect x="9" y="8.5" width="28" height="12" rx="1" class="win"/><path d="M17 30h12" class="fold"/>
+  <rect x="11" y="33" width="24" height="39" rx="4" class="frame"/>
+  ${[0, 1].map((r) => [0, 1, 2, 3].map((c) => `<rect x="${13.5 + c * 5}" y="${36 + r * 4.2}" width="4" height="3.2" rx="0.8" class="k"/>`).join('')).join('')}
+  <rect x="13.5" y="45.5" width="19" height="24" rx="2" class="pad"/></svg>`;
+
 /** An unfolded Duo: the Mac's screen on top (menu bar, a window, the Dock), then keyboard and trackpad. */
 function duoArt(share, padOnly = false) { // padOnly: true = Trackpad layout, 'kb' = Keyboard layout
   const X = 3, Y = 2, W = 40, H = 70, sh = Math.round(H * share);
@@ -471,7 +479,9 @@ export class Sheet {
         : { note: 'Connects straight to the Mac when you’re on the same network (or it’s on your hotspot), once this iPhone trusts it. One-time setup: install the profile, then Settings › General › About › Certificate Trust Settings › turn on Duo Mac.',
             state: '<button type="button" class="btn" data-act="localSetup">Set up…</button>' };
     const L = settings.layout, keys = L === 'laptop' || L === 'keyboard';
-    const layoutNote = `${{ laptop: 'Keyboard and trackpad below the screen.', keyboard: 'Just the keyboard below the screen; the screen is the trackpad.', trackpad: 'Just a big trackpad below the screen. Tap a text field, or ⌨︎, to type.', screen: 'Screen only. Tap a text field, or ⌨︎, to type.' }[L] || ''} With the iPhone upright. Turned sideways${settings.seenDuo ? ' or folded' : ''}, it’s Screen only and the whole screen is a trackpad.`;
+    const layoutNote = L === 'remote'
+      ? 'For when the Mac’s screen is somewhere else, like a TV over AirPlay: this iPhone is just its trackpad, keyboard and shortcut buttons, and shows no picture. Tap a text field, or ⌨︎, to type.'
+      : `${{ laptop: 'Keyboard and trackpad below the screen.', keyboard: 'Just the keyboard below the screen; the screen is the trackpad.', trackpad: 'Just a big trackpad below the screen. Tap a text field, or ⌨︎, to type.', screen: 'Screen only. Tap a text field, or ⌨︎, to type.' }[L] || ''} With the iPhone upright. Turned sideways${settings.seenDuo ? ' or folded' : ''}, it’s Screen only and the whole screen is a trackpad.`;
     const html = `
 <div class="panel">
   <header><h2>Settings</h2><button type="button" class="x" data-act="close" aria-label="Close settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
@@ -489,9 +499,9 @@ export class Sheet {
   ${i.macs ? macsGroup(i.macs) : ''}
 
   <div class="group"><h3>Layout</h3><div class="box">
-    ${cards('layout', 'Layout', [['laptop', 'Laptop', duoArt(0.5)], ['keyboard', 'Keyboard', duoArt(0.64, 'kb')], ['trackpad', 'Trackpad', duoArt(0.5, true)], ['screen', 'Screen only', duoArt(1)]], layoutNote)}
-    ${L !== 'screen' ? splitSlider() : ''}
-    ${L === 'screen'
+    ${cards('layout', 'Layout', [['laptop', 'Laptop', duoArt(0.5)], ['keyboard', 'Keyboard', duoArt(0.64, 'kb')], ['trackpad', 'Trackpad', duoArt(0.5, true)], ['screen', 'Screen only', duoArt(1)], ['remote', 'TV remote', remoteArt]], layoutNote)}
+    ${L !== 'screen' && L !== 'remote' ? splitSlider() : ''}
+    ${L === 'remote' ? '' : L === 'screen'
       ? cards('screenTouch', 'Touching the screen', [['touch', 'Touch screen', touchArt(false)], ['trackpad', 'Trackpad', touchArt(true)]],
         settings.screenTouch === 'trackpad'
           ? 'The whole screen is a trackpad: slide to move the pointer, tap to click, two fingers scroll, three or four swipe.'
@@ -503,10 +513,12 @@ export class Sheet {
     ${L === 'laptop' ? cards('theme', 'Finish', [['spaceblack', 'Space Black', keyboardArt(false)], ['silver', 'Silver', keyboardArt(true)]]) : ''}
     ${settings.seenDuo ? cards('foldCloses', 'When folded', [['true', 'Closed lid', foldArt(true)], ['false', 'Keep using it', foldArt(false)]],
       settings.foldCloses ? 'Shows a closed MacBook and lets the Mac sleep.' : 'Screen only, and the whole screen is a trackpad.') : ''}
-    ${toolButtonsRow()}
+    ${L === 'remote' ? '' : toolButtonsRow()}
   </div></div>
 
-  <div class="group"><h3>Mac display</h3><div class="box">
+  ${L === 'remote' ? `<div class="group"><h3>Mac display</h3><div class="box">
+    <div class="item"><span class="l">Shown on the TV<small>To put the Mac on the TV: on the Mac, Control Centre › Screen Mirroring › pick the TV. Choose “Mirror Built-in Display” or “Use As Separate Display”; the pointer reaches every screen.</small></span></div>
+  </div></div>` : `<div class="group"><h3>Mac display</h3><div class="box">
     ${cards('macDisplay', 'Duo display', [['nano', 'On', fillArt], ['mirror', 'Off', mirrorArt]],
       nano ? 'The Mac gets a display shaped exactly like this screen, and its own screen shows the same (with black bars). Windows may move when it switches on or off.'
         : 'The Mac’s own screen as it is, with black bars around it.')}
@@ -518,7 +530,7 @@ export class Sheet {
     ${displays}
     ${cards('quality', 'Quality', [['fast', 'Fast', qualityArt('🐇', 1.6)], ['balanced', 'Balanced', qualityArt('🐈', 0.6)], ['sharp', 'Sharp', qualityArt('🐌', 0)]],
       native?.maxFPS >= 120 ? 'Faster and softer, or slower and crisper. At 120 frames a second the picture is a little smaller, except with Sharp.' : 'Faster and softer, or slower and crisper')}
-  </div></div>
+  </div></div>`}
 
   <div class="group"><h3>Trackpad</h3><div class="box">
     ${slider('tracking', 'Tracking speed', 0.4, 3, 0.1, FMT.tracking)}

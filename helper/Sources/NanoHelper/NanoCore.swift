@@ -51,6 +51,8 @@ final class NanoCore {
     /// When macOS last stalled setting up the Duo display: it's left alone for a while after that.
     private var nanoStalledAt = Date.distantPast  // main thread
     private var nanoRemade = false                // net queue: the Duo display was just made again after it couldn't be captured
+    /// The phone in control is in Remote mode: the pointer roams the whole desktop (main thread).
+    private var remoteMode = false
 
     private(set) var auth: AuthManager!      // net queue
     /// For the Mac's picture and the local-mode profile: only phones that have unlocked get links with it.
@@ -148,7 +150,7 @@ final class NanoCore {
             self.server.queue.async {
                 DispatchQueue.main.sync {
                     self.source.refreshInfo()
-                    self.injector.bounds = self.source.info.bounds
+                    self.updatePointerArea()
                 }
             }
         }
@@ -546,7 +548,8 @@ final class NanoCore {
         requestLock.lock()
         latestRequest += 1
         let req = StreamRequest(id: latestRequest, reshape: reshape, nanoOn: s.nanoOn, nanoSize: s.nanoSize,
-                                nanoPts: nanoPoints(for: s), fps: s.streamFPS, unlocked: NanoCore.unlockedForSure())
+                                nanoPts: nanoPoints(for: s), fps: s.streamFPS, unlocked: NanoCore.unlockedForSure(),
+                                remote: s.remote)
         requestLock.unlock()
         s.nanoWaitingForUnlock = false // tickStats asks again if it still has to wait
         displayQueue.async { [weak self, weak s] in
@@ -574,6 +577,7 @@ final class NanoCore {
         let nanoPts: (w: Int, h: Int)
         let fps: Int
         let unlocked: Bool        // unlocked for sure (see unlockedForSure)
+        let remote: Bool          // Remote mode: no video, no Duo display
     }
 
     /// What the display work did, for the network queue to finish with.
@@ -606,14 +610,14 @@ final class NanoCore {
         // half, unless the phone asks for a new shape (a layout or size change): then try again now.
         let stalled = r.lidStalled || (!NanoCore.lidClosed() && !req.reshape && sinceStall < 90)
         if r.lidStalled { return r } // nothing to capture, and touching the displays now would only freeze things again
-        let wantNano = req.nanoOn && permissions().screen && !stalled
+        let wantNano = req.nanoOn && !req.remote && permissions().screen && !stalled
         var nanoPts = req.nanoPts
         // Keep the Duo display's shape unless the phone asked for a new one (a layout, size or orientation).
         if !req.reshape, let cur = DispatchQueue.main.sync(execute: { self.nano.points }) {
             nanoPts = cur
         }
         let fps = req.fps
-        if req.nanoOn { Log.info("Duo display request: \(req.nanoSize) → \(nanoPts.w)×\(nanoPts.h) at \(fps) fps\(req.reshape ? "" : " (shape kept)")") }
+        if req.nanoOn && !req.remote { Log.info("Duo display request: \(req.nanoSize) → \(nanoPts.w)×\(nanoPts.h) at \(fps) fps\(req.reshape ? "" : " (shape kept)")") }
         var nanoFailed = false
         // Reconfiguring displays at the lock screen confuses macOS: wait until the Mac is unlocked
         // (the phone's keyboard can type the password); tickStats retries every second. Not with the
@@ -678,10 +682,12 @@ final class NanoCore {
                 }
             } else {
                 self.source.targetDisplayID = nil
-                self.nano.destroy()
+                // In two steps, like when the phone goes: the Mac's screens off it first (see destroy).
+                self.nano.destroy(gently: true)
             }
             self.source.refreshInfo()
-            self.injector.bounds = self.source.info.bounds
+            self.remoteMode = req.remote
+            self.updatePointerArea()
             self.keymap = Keymap.current()
             self.installKeymap(self.keymap)
             self.displays = self.options.testPattern ? [self.source.info] : DisplayInfo.all()
@@ -717,6 +723,14 @@ final class NanoCore {
         if !inputOK {
             s.send(["t": "notice", "level": "warn", "code": "input-permission",
                     "msg": "Keyboard and trackpad are off. On the Mac: System Settings › Privacy & Security › Accessibility › turn on Duo Mac."])
+        }
+        // Remote mode: nothing to capture. (A capture error from the stream just stopped is ignored:
+        // captureFailed goes by captureStartedAt.)
+        if req.remote {
+            captureStartedAt = Date()
+            source.stop()
+            DispatchQueue.main.async { self.setAwake(self.config.keepAwake) }
+            return
         }
         if !screenOK {
             s.send(["t": "notice", "level": "error", "code": "screen-permission",
@@ -950,7 +964,7 @@ final class NanoCore {
             self.server.queue.async {
                 DispatchQueue.main.sync {
                     self.source.refreshInfo()
-                    self.injector.bounds = self.source.info.bounds
+                    self.updatePointerArea()
                 }
             }
         }
@@ -1024,7 +1038,7 @@ final class NanoCore {
 
     /// Box size or quality changed (rotation, hinge position, settings).
     func reconfigure(_ s: Session) {
-        guard session === s else { return }
+        guard session === s, !s.remote else { return }
         if s.nanoOn {
             startStreaming(for: s, reshape: false) // keeps the Duo display's shape, resizes the stream
             return
@@ -1045,6 +1059,17 @@ final class NanoCore {
             msg = "The Mac couldn't capture its screen: \(ns.localizedDescription)"
         }
         s.send(["t": "notice", "level": "error", "code": "capture", "msg": msg])
+    }
+
+    /// Another app keeps the Mac's screen on (a video playing in a browser, TV, QuickTime…). Any thread.
+    static func videoPlaying() -> Bool {
+        var byProcess: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
+              let all = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
+        let me = getpid()
+        return all.contains { pid, list in
+            pid.int32Value != me && list.contains { ($0["AssertType"] as? String) == "PreventUserIdleDisplaySleep" }
+        }
     }
 
     /// main thread. True if `id` is still asleep after `seconds` (the run loop keeps going meanwhile).
@@ -1131,6 +1156,15 @@ final class NanoCore {
         return true
     }
 
+    /// main thread. Where the phone's pointer may go: the screen it shows, or in Remote mode every screen.
+    private func updatePointerArea() {
+        if remoteMode {
+            let screens = DisplayInfo.activeDisplays().map { CGDisplayBounds($0) }.filter { $0.width > 0 }
+            if !screens.isEmpty { injector.setDesktop(screens); return }
+        }
+        injector.bounds = source.info.bounds
+    }
+
     private func configMessage(for s: Session, size: (w: Int, h: Int)) -> [String: Any] {
         let info = source.info
         var display: [String: Any] = [
@@ -1151,6 +1185,7 @@ final class NanoCore {
             "displays": list,
             "displayIndex": current,
             "nano": source.targetDisplayID != nil,
+            "remote": s.remote,
             "stream": [size.w, size.h],
             "quality": s.quality.rawValue,
             "display": display,
@@ -1279,7 +1314,9 @@ final class NanoCore {
             if let id = s.deviceID { self.auth.keepTicketsFresh(for: id) }
             let sinceTouch = Date().timeIntervalSince(s.lastInputAt)
             let playing = Date().timeIntervalSince(s.lastMediaAt) < 60
-            if sinceTouch > NanoCore.idleLimit && !(playing && sinceTouch < NanoCore.mediaIdleLimit) {
+            // Remote mode sends no picture or sound to the phone: a video playing on the Mac (an app
+            // keeping its screen on) counts instead.
+            if sinceTouch > NanoCore.idleLimit && !((playing || (s.remote && NanoCore.videoPlaying())) && sinceTouch < NanoCore.mediaIdleLimit) {
                 self.auth.log.add("\(s.clientName) disconnected after \(Int(NanoCore.idleLimit / 60)) minutes without use")
                 if let id = s.deviceID { self.auth.revokeTickets(id) }
                 s.send(["t": "notice", "level": "info", "code": "idle",

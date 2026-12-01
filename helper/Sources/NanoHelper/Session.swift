@@ -137,6 +137,9 @@ final class Session {
         return videoMode && maxFPS >= 120 ? 120 : 60
     }
     private(set) var nanoSize = "default"   // large (bigger text) | default | more (more space)
+    /// Remote mode: the phone is just a trackpad and keyboard for a Mac whose screen is elsewhere (a TV
+    /// over AirPlay): no video, no Duo display, and the pointer goes anywhere on the desktop (net queue).
+    private(set) var remote = false
     var nanoWaitingForUnlock = false
     private(set) var lastMessageAt = Date()
 
@@ -389,6 +392,14 @@ final class Session {
             readBox(m["box"])
             if let q = (m["q"] as? String).flatMap(Quality.init(rawValue:)) { quality = q }
             readNano(m["nano"])
+            remote = (m["remote"] as? Bool) ?? false
+            core.startStreaming(for: self)
+        case "mode":
+            // Remote mode on or off (the Layout setting), with the Duo display wanted otherwise.
+            remote = (m["remote"] as? Bool) ?? false
+            readNano(m["nano"])
+            readBox(m["box"])
+            Log.info("📱 \(clientName): \(remote ? "Remote mode (trackpad and keyboard only)" : "screen on the phone again")")
             core.startStreaming(for: self)
         case "nano":
             readNano(m)

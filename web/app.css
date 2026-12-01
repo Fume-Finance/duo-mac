@@ -557,6 +557,37 @@ html.native-video #screen { visibility: hidden; }
 .padside button.on { background: rgba(220, 50, 50, .85); color: #fff; }
 .padside button.on span { color: #fff; }
 
+/* Remote mode (the Mac on a TV): shortcut buttons in rows above a full-width trackpad, no screen. */
+#remote-keys { position: absolute; display: none; z-index: 4; }
+#app.remote #remote-keys { display: grid; align-content: start; }
+#app.remote #lid { padding: 0; }
+#app.remote #chin, #app.remote #bezel-notch, #app.remote #hinge { display: none; }
+#remote-keys button {
+  height: var(--b);
+  min-width: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: calc(var(--b) * .26);
+  background: linear-gradient(180deg, var(--key-top), var(--key-bot));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 1px 1.5px rgba(0, 0, 0, .55);
+  color: var(--key-label);
+  touch-action: none;
+  transition: transform .05s, background .05s;
+}
+#remote-keys button svg { width: calc(var(--b) * .36); height: calc(var(--b) * .36); flex: none; }
+#remote-keys button .txt { font: 600 calc(var(--b) * .22)/1 -apple-system, system-ui, sans-serif; }
+#remote-keys button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 max(8px, calc(var(--b) * .15))/1 -apple-system, system-ui, sans-serif; color: var(--key-sub); }
+#remote-keys button.pressed { transform: scale(.94); background: #000; }
+#remote-keys button.on { background: rgba(220, 50, 50, .85); color: #fff; }
+#remote-keys button.held { background: rgba(10, 132, 255, .9); color: #fff; }
+#remote-keys button.on span, #remote-keys button.held span { color: #fff; }
+
 /* Screenshot: drag a rectangle over the Mac's screen. */
 #shot { position: absolute; inset: 0; z-index: 30; cursor: crosshair; touch-action: none; background: rgba(0, 0, 0, .18); }
 #shot[hidden] { display: none; }

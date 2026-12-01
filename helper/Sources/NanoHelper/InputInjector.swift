@@ -8,7 +8,15 @@ final class InputInjector {
     /// Bounds of the streamed display in global points. Input is clamped to it.
     var bounds: CGRect {
         get { lock.lock(); defer { lock.unlock() }; return _bounds }
-        set { lock.lock(); _bounds = newValue; lock.unlock() }
+        set { lock.lock(); _bounds = newValue; _screens = []; lock.unlock() }
+    }
+    /// Remote mode: the whole desktop (every screen, the TV included), and the pointer kept on one of them.
+    func setDesktop(_ screens: [CGRect]) {
+        guard let first = screens.first else { return }
+        lock.lock()
+        _bounds = screens.dropFirst().reduce(first) { $0.union($1) }
+        _screens = screens
+        lock.unlock()
     }
     /// Keymap lookup used to preview typing in dry-run mode: (keycode, shift, option) -> character.
     var label: ((UInt16, Bool, Bool) -> String)?
@@ -16,6 +24,7 @@ final class InputInjector {
     private let source = CGEventSource(stateID: .hidSystemState)
     private let lock = NSLock()
     private var _bounds: CGRect
+    private var _screens: [CGRect] = []   // Remote mode: the screens within _bounds
     private var cursor: CGPoint
     private var lastPosted: CGPoint?
     private var lastPostAt = Date.distantPast
@@ -69,8 +78,14 @@ final class InputInjector {
     }
 
     private func clamp(_ p: CGPoint) -> CGPoint {
-        CGPoint(x: min(max(p.x, _bounds.minX), _bounds.maxX - 1),
-                y: min(max(p.y, _bounds.minY), _bounds.maxY - 1))
+        func into(_ r: CGRect) -> CGPoint {
+            CGPoint(x: min(max(p.x, r.minX), r.maxX - 1), y: min(max(p.y, r.minY), r.maxY - 1))
+        }
+        // Screens of different sizes leave gaps in the box around them: onto the nearest screen.
+        if _screens.count > 1, !_screens.contains(where: { $0.contains(p) }) {
+            return _screens.map(into).min { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) } ?? into(_bounds)
+        }
+        return into(_bounds)
     }
 
     // MARK: Text fields

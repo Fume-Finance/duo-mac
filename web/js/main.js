@@ -9,7 +9,7 @@ import { Sheet, setAutoSplit } from './sheet.js';
 import { sound } from './sound.js';
 import { haptic, tapHaptic, addHapticSwitch } from './haptics.js';
 import { native } from './native.js';
-import { ICONS, COPY, PASTE, UNDO, REDO, DICTATE, RETURN } from './appkeys.js';
+import { ICONS, COPY, PASTE, UNDO, REDO, DICTATE, RETURN, appKeysFor } from './appkeys.js';
 import { Dictation } from './dictation.js';
 import { PairView } from './pairview.js';
 import { showInstall, hideInstall, browserName } from './install.js';
@@ -257,7 +257,7 @@ function runKey(a) {
   haptic();
   if (a.act === 'dictate') dictation.toggle();
   else if (a.act === 'holdCommand') toggleHoldCommand();
-  else if (a.act === 'screenshot') startShot();
+  else if (a.act === 'screenshot') isRemote() ? tapCombo(0x15, MOD.shift | MOD.control | MOD.command) : startShot(); // Remote: ⌃⇧⌘4
   else if (a.act) sendNow({ t: 'act', a: a.act });
   else tapCombo(a.k[0], a.k[1]);
 }
@@ -331,6 +331,7 @@ function showHeldCommand(kb = keyboard) {
 }
 function setMacApp(app) {
   keyboard.setApp(app || null);
+  renderRemoteKeys(app || null);
 }
 function renderToolKeys() {
   const box = $('#tool-keys');
@@ -351,6 +352,64 @@ function renderToolKeys() {
   showHeldCommand();
 }
 renderToolKeys();
+
+// ───── Remote mode (the Mac's screen on a TV): the phone is a trackpad with shortcut buttons above it ─────
+/** The Layout setting is Remote. */
+const isRemote = () => settings.layout === 'remote';
+/** …and the Mac has switched to it (no picture comes), on a live connection. */
+const remoteLive = () => isRemote() && !!cfg?.remote && link.open;
+const ESC = { l: 'Escape', i: 'esc', k: [0x35, 0] };
+const TOOL_SET_SVG = $('#tool-set').innerHTML;
+const remoteEl = document.createElement('div');
+remoteEl.id = 'remote-keys';
+$('#deck').appendChild(remoteEl);
+let remoteApp = null;
+/** The app in front's shortcuts (as on the keyboard's top row), then the everyday ones. */
+function renderRemoteKeys(app = remoteApp) {
+  remoteApp = app;
+  if (!isRemote()) { remoteEl.textContent = ''; return; }
+  const keys = [...appKeysFor(app), HOLD_CMD, { l: 'Screenshot', i: 'screenshot', act: 'screenshot' }, ESC, RETURN,
+    { l: 'Keyboard', i: 'keyboard', act: 'iosKeyboard' }, { l: 'Settings', i: 'settings', act: 'settings' }];
+  remoteEl.textContent = '';
+  for (const a of keys) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (a.act) b.dataset.act = a.act;
+    b.setAttribute('aria-label', a.l);
+    const icon = a.i === 'settings' ? TOOL_SET_SVG : a.i === 'esc' ? '<b class="txt">esc</b>' : ICONS[a.i] || `<b class="txt">${a.l.slice(0, 3)}</b>`;
+    b.innerHTML = `${icon}<span>${a.l.replace(/ \(.*\)$/, '')}</span>`;
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      b.classList.add('pressed');
+      if (a.act === 'iosKeyboard') { haptic(); openIOSKeyboard(); }
+      else if (a.act === 'settings') { haptic(); sheet.isOpen ? sheet.close() : openSheet(); }
+      else runKey(a);
+    });
+    const up = () => b.classList.remove('pressed');
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    remoteEl.appendChild(b);
+  }
+  showHeldCommand();
+  if (dictation.listening) for (const x of remoteEl.querySelectorAll('[data-act="dictate"]')) x.classList.add('on');
+  layoutDeck(); // another app in front can mean another number of rows
+}
+/** Tell the Mac: Remote mode on or off (no picture, no Duo display), with what it should show otherwise. */
+let modeTimer = 0;
+function sendMode() {
+  clearTimeout(modeTimer);
+  lastBox = screen.boxPixels(); // so the resize check doesn't also send this shape as a 'nano' meanwhile
+  modeTimer = setTimeout(() => {
+    if (!link.open || !authed) return;
+    lastBox = screen.boxPixels();
+    link.send({ t: 'mode', remote: isRemote(), nano: nanoRequest(), box: lastBox });
+    link.send({ t: 'sound', on: macSoundOn(), codec: soundCodec() });
+    if (!macSoundOn()) speaker.stop();
+  }, 500);
+}
+/** The Mac's sound on the phone: not in Remote mode (it plays on the TV). */
+const macSoundOn = () => !!settings.macSound && !isRemote();
+
 $('#tool-mic')?.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic(); dictation.toggle(); });
 // Every full-screen button squeezes and flashes when tapped (restarted on quick repeat taps).
 $('#tools').addEventListener('pointerdown', (e) => {
@@ -552,6 +611,7 @@ function safeArea() {
  *  "Folding closes the lid" off: all screen, and the whole screen is a trackpad. */
 let sideways = false, foldedOpen = false;
 function view() {
+  if (settings.layout === 'remote') return { layout: 'remote', screenTouch: 'trackpad' }; // whichever way it's held
   if (sideways || foldedOpen) return { layout: 'screen', screenTouch: 'trackpad' };
   // Keyboard layout: no trackpad below, so the screen is one.
   if (settings.layout === 'keyboard') return { layout: 'keyboard', screenTouch: 'trackpad' };
@@ -593,10 +653,12 @@ function layout() {
   sideways = innerWidth > winH;
   const v = view();
   const screenOnly = v.layout === 'screen';
-  const padOnly = v.layout === 'trackpad';
+  const remote = v.layout === 'remote';
+  const padOnly = v.layout === 'trackpad' || remote;
   app.classList.toggle('screen-only', screenOnly);
   app.classList.toggle('pad-only', padOnly);
-  $('#tools').hidden = v.layout === 'laptop' || v.layout === 'keyboard';
+  app.classList.toggle('remote', remote);
+  $('#tools').hidden = v.layout === 'laptop' || v.layout === 'keyboard' || remote;
   // Full screen: the buttons in a row along the bottom (next to the stats), or, where the row
   // doesn't fit (folded upright), in a column at the right edge.
   const nButtons = toolsEl.querySelectorAll('button:not([hidden])').length;
@@ -611,7 +673,8 @@ function layout() {
   // screen: its camera is in a corner), the Mac's screen runs to the top edge.
   const bareTop = !!native && safeArea().top < 20;
   app.classList.toggle('full-top', bareTop || (tallTop && settings.topEdge === 'full'));
-  app.style.setProperty('--lid-h', `${screenOnly ? H : Math.round(H * split())}px`);
+  // Remote: no screen once connected; until then the whole page is the start / sign-in screen.
+  app.style.setProperty('--lid-h', `${remote ? (overlay.className === 'hidden' ? 0 : H) : screenOnly ? H : Math.round(H * split())}px`);
   // Stats live on the trackpad, out of the way; with no trackpad, on the screen.
   // (Full screen: in the same box as the buttons, so they share the bottom line.)
   const statsHome = screenOnly ? app : $('#trackpad');
@@ -704,6 +767,25 @@ function layoutDeck() {
   const padBot = Math.max(6, sab * 0.75); // just clear of the home indicator, like a tab bar
   const aw = W - 2 * padX, ah = H - padTop - padBot;
 
+  if (view().layout === 'remote') {
+    // Shortcut buttons in rows across the top, then the trackpad down to the bottom.
+    hideSides();
+    for (const id of ['#speaker-l', '#speaker-r']) $(id).classList.remove('on');
+    const top = Math.max(sa.top, 8) + 6, gap = 8;
+    const cols = Math.max(4, Math.floor((aw + gap) / (58 + gap)));
+    const size = Math.floor((aw - (cols - 1) * gap) / cols);
+    const rows = Math.max(1, Math.ceil(remoteEl.children.length / cols));
+    const keysH = rows * Math.min(size, 60) + (rows - 1) * gap;
+    Object.assign(remoteEl.style, { left: `${padX}px`, top: `${top}px`, width: `${aw}px`, height: `${keysH}px`,
+      gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: `${gap}px` });
+    remoteEl.style.setProperty('--b', `${Math.min(size, 60)}px`);
+    const zone = $('#padzone'), tp = $('#trackpad');
+    const tpTop = top + keysH + 14;
+    Object.assign(zone.style, { left: '0px', top: '0px', width: `${W}px`, height: `${H}px` });
+    Object.assign(tp.style, { left: `${padX}px`, top: `${tpTop}px`, width: `${aw}px`, height: `${Math.max(80, H - tpTop - padBot)}px` });
+    return;
+  }
+
   if (view().layout === 'trackpad') {
     // No keyboard: the trackpad fills the half, with the same margins.
     const tp = $('#trackpad'), zone = $('#padzone');
@@ -750,7 +832,7 @@ function layoutDeck() {
 }
 
 function sendResizeIfNeeded() {
-  if (!link.open || !cfg || typing()) return; // the iPhone keyboard isn't a new shape (closing it checks again)
+  if (!link.open || !cfg || typing() || isRemote()) return; // the iPhone keyboard isn't a new shape (closing it checks again)
   const box = screen.boxPixels();
   if (Math.abs(box[0] - lastBox[0]) > lastBox[0] * 0.06 || Math.abs(box[1] - lastBox[1]) > lastBox[1] * 0.06) {
     // A new shape (the phone rotated, or iOS still growing the viewport just after launch, see
@@ -775,12 +857,21 @@ function applyTheme() {
   app.classList.toggle('theme-spaceblack', settings.theme !== 'silver');
 }
 
+let prevLayout = settings.layout;
 onSetting((k, v) => {
   if (k === 'theme') applyTheme();
   if (k === 'foldCloses') layout();
   if (k === 'screenTouch' || k === 'layout') { lidTouch.reset(); screenPad.reset(); }
   if (k === 'hinge' || k === 'hingePad' || k === 'hingeKb' || k === 'layout' || k === 'notch' || k === 'topEdge' || k === 'haptics' || k === 'keyboardSize') layout();
-  if ((k === 'hinge' || k === 'hingePad' || k === 'hingeKb' || k === 'topEdge' || k === 'layout') && settings.macDisplay === 'nano') {
+  // Into or out of Remote mode: the Mac switches what it does (sendMode); otherwise just a new shape.
+  const modeChange = k === 'layout' && (v === 'remote' || prevLayout === 'remote');
+  if (k === 'layout') {
+    prevLayout = v;
+    renderRemoteKeys();
+    layout();
+    if (modeChange) sendMode();
+  }
+  if ((k === 'hinge' || k === 'hingePad' || k === 'hingeKb' || k === 'topEdge' || (k === 'layout' && !modeChange)) && settings.macDisplay === 'nano' && !isRemote()) {
     // Reshape the Mac's Duo display to the new screen area once the slider settles.
     clearTimeout(hingeTimer);
     hingeTimer = setTimeout(() => {
@@ -807,12 +898,12 @@ onSetting((k, v) => {
     link.send({ t: 'clip-sync', on: clipSync() });
     native?.call({ t: 'clip-watch', on: clipSync() }).catch(() => {});
   }
-  if (k === 'macSound') { link.send({ t: 'sound', on: !!v, codec: soundCodec() }); if (!v) speaker.stop(); }
+  if (k === 'macSound') { link.send({ t: 'sound', on: macSoundOn(), codec: soundCodec() }); if (!macSoundOn()) speaker.stop(); }
   if (k === 'stats') statsEl.hidden = !v;
   if (k === 'fnStandard') keyboard.renderFnRow();
   if (k === 'toolButtons') { renderToolKeys(); layout(); }
   if (k === 'padButtons') layout();
-  if (k === 'macDisplay' || k === 'nanoSize') {
+  if ((k === 'macDisplay' || k === 'nanoSize') && !isRemote()) {
     screen.resetZoom();
     layout(); // the bezel changes with the mode, so measure again before telling the Mac
     lastBox = screen.boxPixels();
@@ -841,6 +932,7 @@ function setOverlay(state, msg = '', sub = '', retry = '') {
   authForm.hidden = true;
   authActs.replaceChildren();
   if (document.activeElement === authField) authField.blur();
+  if (isRemote()) layout();
 }
 
 /** The pairing / unlock screens: a message, maybe a code to compare, a field, buttons. */
@@ -949,7 +1041,7 @@ function powerOn() {
   powered = true;
   sound.unlock();
   if (fatal || !authed) return; // the pairing / unlock screen stays
-  if (screen.gotFrame) reveal();
+  if (screen.gotFrame || remoteLive()) reveal();
   else setOverlay('booting', link.open ? `Starting ${macName()}…` : 'Looking for your Mac…');
 }
 
@@ -1359,7 +1451,7 @@ function onAuthed(m) {
       `${navigator.standalone ? 'home-screen app' : 'browser'} · ${navigator.userAgent.replace(/^Mozilla\/5.0 /, '')}`]);
   }, Math.max(0, 800 - performance.now()));
   if (fatal) return;
-  if (screen.gotFrame && powered) reveal();
+  if ((screen.gotFrame || remoteLive()) && powered) reveal();
   else if (powered) setOverlay('booting', `Starting ${macName()}…`);
   else setOverlay('off', 'Tap to power on', offSub());
 }
@@ -1434,7 +1526,7 @@ link = new Link({
       }
       if (code === 4004) return connectionsOff();
       if (fatal) return;
-      if (screen.gotFrame && overlay.className === 'hidden') {
+      if (screen.gotFrame && overlay.className === 'hidden' && !isRemote()) {
         showBanner('Reconnecting…');
         // Still nothing after a while (the Mac went to sleep, lost its network, or Duo Mac quit): say so, instead
         // of a frozen picture. Retrying carries on underneath; the picture comes back by itself.
@@ -1547,7 +1639,8 @@ link = new Link({
         layout();
         sheet.update(sheetInfo());
         if (m.perms && !m.perms.input) showBanner('Keyboard and trackpad are off: allow Accessibility for Duo Mac on the Mac.', 'error');
-        if (powered && !screen.gotFrame && !fatal) setOverlay('booting', `Starting ${macName()}…`);
+        if (powered && remoteLive() && !fatal) reveal(); // Remote mode: no picture to wait for
+        else if (powered && !screen.gotFrame && !fatal) setOverlay('booting', `Starting ${macName()}…`);
         if (!powered && !fatal) setOverlay('off', 'Tap to power on', offSub());
         break;
       case 'path':
@@ -1615,12 +1708,12 @@ link = new Link({
 });
 
 function nanoRequest() {
-  return { on: settings.macDisplay === 'nano', size: settings.nanoSize };
+  return { on: settings.macDisplay === 'nano' && !isRemote(), size: settings.nanoSize };
 }
 
 function sendHello() {
   lastBox = screen.boxPixels();
-  link.send({ t: 'hello', v: 1, box: lastBox, q: settings.quality, standalone: !!navigator.standalone, nano: nanoRequest(), sound: !!settings.macSound, soundCodec: soundCodec(), codec: codec(), hevc: hevc(), fps: maxFPS(), clip: clipSync() });
+  link.send({ t: 'hello', v: 1, box: lastBox, q: settings.quality, standalone: !!navigator.standalone, nano: nanoRequest(), remote: isRemote(), sound: macSoundOn(), soundCodec: soundCodec(), codec: codec(), hevc: hevc(), fps: maxFPS(), clip: clipSync() });
   native?.call({ t: 'clip-watch', on: clipSync() }).catch(() => {});
   if (settings.mic) link.send({ t: 'mic', on: true });
 }
@@ -2106,6 +2199,7 @@ function checkVersion(build) {
 // ───── Start ─────
 applyTheme();
 statsEl.hidden = !settings.stats;
+renderRemoteKeys(); // (it lays out the deck: not before everything above is defined)
 layout();
 requestAnimationFrame(layout);
 
