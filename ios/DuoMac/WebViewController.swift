@@ -24,6 +24,12 @@ final class WebViewController: UIViewController {
         origin.protocol == "https" && origin.port == 0 && origin.host == home?.host
     }
 
+    /// This install of the app: its version and when its program was built.
+    static var installStamp: String {
+        let built = (try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        return "\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")-\(built?.timeIntervalSince1970 ?? 0)"
+    }
+
     override func loadView() {
         let cfg = WKWebViewConfiguration()
         // The page's address is an "app-bound domain": that's what lets it keep its offline copy
@@ -77,7 +83,22 @@ final class WebViewController: UIViewController {
         Tailnet.shared.start()
         // At once, without waiting for Tailscale: the page opens from its offline copy if it has to, and
         // reconnects by itself once Tailscale is up.
-        load()
+        // A new install of this app (tools/ios-app.sh): start from the Mac's current page, not the copy the
+        // previous install stored (2026-12-01: an update that couldn't download kept an old page launch after
+        // launch). Only the stored copy goes: the page's settings and pairing (its local storage) stay.
+        // Without Tailscale yet, the page then loads once it's up (tailnetChanged).
+        let stamp = Self.installStamp
+        if UserDefaults.standard.string(forKey: "pageCopyFor") != stamp {
+            let types: Set<String> = [WKWebsiteDataTypeServiceWorkerRegistrations, WKWebsiteDataTypeFetchCache,
+                                      WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+            WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
+                UserDefaults.standard.set(stamp, forKey: "pageCopyFor")
+                print("new install: the stored copy of the page dropped")
+                self?.load()
+            }
+        } else {
+            load()
+        }
     }
 
     // MARK: The page's stored copy
