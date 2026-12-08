@@ -45,7 +45,6 @@ final class AppModel: ObservableObject {
     @Published var micActive = false
     @Published var micNeedsUpdate = false
     @Published var localAddress = ""          // local mode: e.g. "MacBook-Pro-3.local · 192.168.1.13"
-    @Published var openAtLogin = true
     @Published var port: UInt16 = 8890        // the helper's (set once at launch)
     /// The setup guide got to the end once on this Mac: something missing now was switched off since.
     @Published var setUpBefore = false
@@ -123,12 +122,7 @@ struct StatusActions {
     func answer(_ id: UUID, allow: Bool) { core.answerPairing(id, allow: allow) }
     func checkTailscale() { core.refreshTailscale() }
 
-    func setOpenAtLogin(_ on: Bool) {
-        core.updateConfig { $0.openAtLogin = on }
-        core.model.openAtLogin = on
-        // A test copy with settings of its own (--config-dir) leaves this Mac's login items alone.
-        if core.options.configDir == nil { LoginItem.apply(on) }
-    }
+    func openLoginItems() { LoginItem.openSettings() }
 
     func remove(_ d: DeviceRow) {
         let a = NSAlert()
@@ -330,7 +324,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu()
         if let icon = core.appIcon { NSApp.applicationIconImage = icon }
         core.model.port = core.port
-        core.model.openAtLogin = core.config.openAtLogin
         core.model.setUpBefore = UserDefaults.standard.bool(forKey: "setupDoneOnce")
         statusItem = StatusItemController(core: core) { [weak self] section in
             if let section { self?.showSettings(section) } else { self?.showGuide() }

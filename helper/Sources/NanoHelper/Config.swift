@@ -14,7 +14,7 @@ struct NanoConfig: Codable {
     var stayReachable: Bool = false
     /// Tailscale built into Duo Mac (BuiltinTailnet.swift) instead of the Tailscale app.
     var builtinTailscale: Bool = false
-    /// Open Duo Mac when you log in (LoginItem.swift), so the iPhone can reach the Mac after a restart.
+    /// No longer used: Login Items opens Duo Mac at login (LoginItem.swift). Kept so older settings files still load.
     var openAtLogin: Bool = true
 
     init(pairCode: String) { self.pairCode = pairCode }

@@ -473,9 +473,11 @@ struct GeneralPage: View {
             }
             Section {
                 Toggle("Allow iPhone connections", isOn: Binding(get: { model.allowConnections }, set: actions.setAllow))
-                Toggle(isOn: Binding(get: { model.openAtLogin }, set: actions.setOpenAtLogin)) {
+                LabeledContent {
+                    Button("Login Items…") { actions.openLoginItems() }
+                } label: {
                     Text("Open at login")
-                    Text("So your iPhone can reach this Mac after a restart.")
+                    Text("Keep Duo Mac in System Settings › Login Items, so your iPhone can reach this Mac after a restart.")
                 }
                 Toggle(isOn: Binding(get: { model.stayReachable }, set: actions.setStayReachable)) {
                     Text("Stay reachable while I'm away")

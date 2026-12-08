@@ -59,10 +59,10 @@ if let path = options.snapshotUI {
     exit(0)
 }
 
-// Started by Duo Mac.app (not a test run): open it again if the helper crashes, and at login if wanted.
+// Started by Duo Mac.app (not a test run): open it again if the helper crashes. (At login, Login Items opens it.)
 if ProcessInfo.processInfo.environment["NANO_LAUNCHER_APP"] != nil {
     Watchdog.start()
-    LoginItem.apply(core.config.openAtLogin)
+    LoginItem.removeOldAgent()
 }
 
 let delegate = AppDelegate(core: core, headless: options.headless)
